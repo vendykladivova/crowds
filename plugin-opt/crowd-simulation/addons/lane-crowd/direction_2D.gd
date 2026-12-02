@@ -2,9 +2,9 @@
 extends Node2D
 class_name Direction2D
 
-enum SimMode { KINETIC, RVO, ORCA }
+enum SimMode { FLUID, RVO, ORCA }
 
-@export var mode: SimMode = SimMode.KINETIC
+@export var mode: SimMode = SimMode.FLUID
 @export var target_line: NodePath
 @export var group_id: int = 0
 

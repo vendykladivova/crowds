@@ -1,17 +1,26 @@
 extends CharacterBody2D
 class_name IndividualAgent2D
 
-enum SimMode { KINETIC, RVO, ORCA }
+enum SimMode { FLUID, RVO, ORCA }
 
 @export var speed: float = 60.0
 @export var radius: float = 15.0
 @export var group_id: int = 0
+
+@export_group("FLUID")
 @export var chiral_mode: bool = false
 @export_range(0.0, 1.0) var chiral_bias_factor: float = 0.3
 
+@export_group("RVO + ORCA")
+@export var max_speed_multiplier: float = 1.5
+@export var time_horizon_agents: float = 1.0
+@export var neighbor_distance_multiplier: float = 5.0
+@export var max_neighbors: int = 10
+@export var path_desired_distance: float = 60.0
+
 var nav_agent: NavigationAgent2D
 var target_position: Vector2
-var mode: SimMode = SimMode.KINETIC
+var mode: SimMode = SimMode.FLUID
 
 # ToDo ORCA nefunguje
 #ToDo zapocitavat u Kinetic jen sousedy - dokoncit prechod na nav agenty
@@ -30,11 +39,11 @@ func _ready() -> void:
 	nav_agent = NavigationAgent2D.new()
 	nav_agent.avoidance_enabled = true
 	nav_agent.radius = radius
-	nav_agent.max_speed = speed * 1.5
-	nav_agent.time_horizon_agents = 1.0
-	nav_agent.neighbor_distance = radius * 5.0
-	nav_agent.max_neighbors = 10
-	nav_agent.path_desired_distance = 60.0
+	nav_agent.max_speed = speed * max_speed_multiplier
+	nav_agent.time_horizon_agents = time_horizon_agents
+	nav_agent.neighbor_distance = radius * neighbor_distance_multiplier
+	nav_agent.max_neighbors = max_neighbors
+	nav_agent.path_desired_distance = path_desired_distance
 	nav_agent.velocity_computed.connect(_on_safe_velocity_computed)
 	add_child(nav_agent)
 	
@@ -82,7 +91,7 @@ func _physics_process(delta: float) -> void:
 	#debug_pref_vel = preferred_velocity
 	#queue_redraw()
 
-	if mode == SimMode.KINETIC:
+	if mode == SimMode.FLUID:
 		var final_velocity = calculate_kinetic_velocity(preferred_velocity, direction)
 		velocity = final_velocity
 		move_and_slide()

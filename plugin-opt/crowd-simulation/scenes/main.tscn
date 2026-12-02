@@ -27,7 +27,6 @@ navigation_polygon = SubResource("NavigationPolygon_sgp6g")
 [node name="Direction_left" type="Node2D" parent="NavigationRegion2D" unique_id=24070698 node_paths=PackedStringArray("start")]
 position = Vector2(3, 330)
 script = ExtResource("1_0wfyh")
-mode = 1
 target_line = NodePath("Line2D")
 start = NodePath("Area2D")
 repeat_times = 100
@@ -38,7 +37,7 @@ position = Vector2(54, -241)
 input_pickable = true
 platform_floor_layers = 4294967292
 script = ExtResource("2_jyhfs")
-radius = 13.0
+radius = 20.0
 metadata/_custom_type_script = "uid://78mosqypyptj"
 
 [node name="Sprite2D" type="Sprite2D" parent="NavigationRegion2D/Direction_left/IndividualAgent2D" unique_id=12157958]
@@ -67,7 +66,6 @@ shape = SubResource("RectangleShape2D_sugp2")
 modulate = Color(1, 0.105882354, 1, 1)
 position = Vector2(1147, 347)
 script = ExtResource("1_0wfyh")
-mode = 1
 target_line = NodePath("Line2D")
 group_id = 1
 start = NodePath("Area2D")
@@ -80,6 +78,7 @@ rotation = -3.1444478
 input_pickable = true
 platform_floor_layers = 4294967292
 script = ExtResource("2_jyhfs")
+radius = 20.0
 metadata/_custom_type_script = "uid://78mosqypyptj"
 
 [node name="Sprite2D" type="Sprite2D" parent="NavigationRegion2D/Direction_right/IndividualAgent2D" unique_id=235433411]
