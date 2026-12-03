@@ -37,7 +37,6 @@ position = Vector2(54, -241)
 input_pickable = true
 platform_floor_layers = 4294967292
 script = ExtResource("2_jyhfs")
-radius = 20.0
 metadata/_custom_type_script = "uid://78mosqypyptj"
 
 [node name="Sprite2D" type="Sprite2D" parent="NavigationRegion2D/Direction_left/IndividualAgent2D" unique_id=12157958]
@@ -78,7 +77,7 @@ rotation = -3.1444478
 input_pickable = true
 platform_floor_layers = 4294967292
 script = ExtResource("2_jyhfs")
-radius = 20.0
+repulsion_different_group = 3.0
 metadata/_custom_type_script = "uid://78mosqypyptj"
 
 [node name="Sprite2D" type="Sprite2D" parent="NavigationRegion2D/Direction_right/IndividualAgent2D" unique_id=235433411]

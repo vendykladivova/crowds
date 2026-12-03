@@ -64,13 +64,28 @@ func _spawn_agents() -> void:
 				number += 1
 			print("Konec spawn, celkem ",number)	
 
-func get_group_target(agent_pos: Vector2) -> Vector2:
-	#ToDo predelat na najiti nejkratsi cesty k target_line
-	if target_line:
-		var line = get_node_or_null(target_line)
-		if line is Line2D and line.get_point_count() >= 2:
-			var p1 = line.to_global(line.get_point_position(0))
-			var p2 = line.to_global(line.get_point_position(line.get_point_count() - 1))
-			return Geometry2D.get_closest_point_to_segment(agent_pos, p1, p2)
-			
-	return global_position
+func get_group_target(agent_pos: Vector2, samples: int = 5) -> Vector2:
+	var line = get_node_or_null(target_line) as Line2D
+	if not line or line.get_point_count() < 2:
+		return global_position
+
+	var p1 = line.to_global(line.get_point_position(0))
+	var p2 = line.to_global(line.get_point_position(line.get_point_count() - 1))
+	var map_rid = get_world_2d().get_navigation_map()
+
+	var best_point = Geometry2D.get_closest_point_to_segment(agent_pos, p1, p2)
+	if NavigationServer2D.map_get_iteration_id(map_rid) == 0:
+		return best_point
+
+	var shortest_len = INF
+	for i in range(samples + 1):
+		var candidate = p1.lerp(p2, float(i) / samples)
+		var path = NavigationServer2D.map_get_path(map_rid, agent_pos, candidate, true)
+		var path_len = 0.0
+		for j in range(path.size() - 1):
+			path_len += path[j].distance_to(path[j + 1])
+		if not path.is_empty() and path_len < shortest_len:
+			shortest_len = path_len
+			best_point = candidate
+
+	return best_point

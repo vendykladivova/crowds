@@ -4,12 +4,17 @@ class_name IndividualAgent2D
 enum SimMode { FLUID, RVO, ORCA }
 
 @export var speed: float = 60.0
-@export var radius: float = 15.0
+@export var radius: float = 20.0
 @export var group_id: int = 0
 
 @export_group("FLUID")
-@export var chiral_mode: bool = false
-@export_range(0.0, 1.0) var chiral_bias_factor: float = 0.3
+@export var chiral_mode: bool = true
+@export_range(0.0, 10.0) var chiral_bias_factor: float = 2
+@export var detection_radius_multiplier: float = 5.0
+# Síla laterálního driftu musí být výrazná, aby pruhy spolehlivě vznikly
+@export_range(0.0, 10.0) var lateral_drift_strength: float = 10
+@export var repulsion_same_group: float = 0.8
+@export var repulsion_different_group: float = 1.6
 
 @export_group("RVO + ORCA")
 @export var max_speed_multiplier: float = 1.5
@@ -22,9 +27,36 @@ var nav_agent: NavigationAgent2D
 var target_position: Vector2
 var mode: SimMode = SimMode.FLUID
 
-# ToDo ORCA nefunguje
-#ToDo zapocitavat u Kinetic jen sousedy - dokoncit prechod na nav agenty
+var nearby_agents: Array[IndividualAgent2D] = []
 
+# ToDo ORCA nefunguje
+# ToDo jina optimalizace nez jen kontrola okolnich agentu u Fluid
+# ToDo Deadlock implementace
+
+func _setup_neighbor_sensor() -> void:
+	var sensor = Area2D.new()
+	sensor.name = "NeighborSensor"
+	sensor.monitorable = false
+	sensor.collision_layer = 0
+	sensor.collision_mask = collision_layer
+
+	var shape = CollisionShape2D.new()
+	var circle = CircleShape2D.new()
+	circle.radius = radius * detection_radius_multiplier
+	shape.shape = circle
+
+	sensor.add_child(shape)
+	add_child(sensor)
+	sensor.body_entered.connect(_on_neighbor_entered)
+	sensor.body_exited.connect(_on_neighbor_exited)
+
+func _on_neighbor_entered(body: Node2D) -> void:
+	if body != self and body is IndividualAgent2D and not nearby_agents.has(body):
+		nearby_agents.append(body)
+
+func _on_neighbor_exited(body: Node2D) -> void:
+	if body is IndividualAgent2D:
+		nearby_agents.erase(body)
 
 func _ready() -> void:
 	add_to_group("sim_agents")
@@ -34,10 +66,18 @@ func _ready() -> void:
 			child.avoidance_enabled = false
 			remove_child(child)
 			child.queue_free()
+		elif child.name == "NeighborSensor":
+			remove_child(child)
+			child.queue_free()
+
+	var parent = get_parent()
+	if parent != null and parent.has_method("get_group_target"):
+		group_id = parent.group_id
+		mode = parent.mode
 
 	# Inicializace RVO/ORCA NavigationAgent2D
 	nav_agent = NavigationAgent2D.new()
-	nav_agent.avoidance_enabled = true
+	nav_agent.avoidance_enabled = (mode != SimMode.FLUID)
 	nav_agent.radius = radius
 	nav_agent.max_speed = speed * max_speed_multiplier
 	nav_agent.time_horizon_agents = time_horizon_agents
@@ -50,11 +90,11 @@ func _ready() -> void:
 	if is_inside_tree() and get_world_2d():
 		nav_agent.set_navigation_map(get_world_2d().get_navigation_map())
 	
-	var parent = get_parent()
 	if parent != null and parent.has_method("get_group_target"):
-		group_id = parent.group_id
-		mode = parent.mode
 		set_target(parent.get_group_target(global_position))
+
+	if mode == SimMode.FLUID:
+		_setup_neighbor_sensor()
 
 func set_target(new_target: Vector2) -> void:
 	target_position = new_target
@@ -77,6 +117,8 @@ func _physics_process(delta: float) -> void:
 
 	var direction: Vector2
 	var map_rid = nav_agent.get_navigation_map()
+	if NavigationServer2D.map_get_iteration_id(map_rid) == 0:
+		return
 	var closest_point = NavigationServer2D.map_get_closest_point(map_rid, global_position)
 
 	if global_position.distance_to(closest_point) > 10.0 or nav_agent.is_navigation_finished():
@@ -104,8 +146,6 @@ func _physics_process(delta: float) -> void:
 func G_x(x: float, sigma: float) -> float:
 	var norm_x = x / sigma
 	var base = -norm_x * exp(-pow(norm_x, 2.0) / 2.0)
-	if chiral_mode:
-		base += chiral_bias_factor * exp(-pow(norm_x, 2.0) / 2.0)
 	return base
 
 func calculate_kinetic_velocity(preferred_velocity: Vector2, forward_direction: Vector2) -> Vector2:
@@ -116,54 +156,50 @@ func calculate_kinetic_velocity(preferred_velocity: Vector2, forward_direction: 
 	var repulsion_force = Vector2.ZERO
 	var lateral_drift_force = Vector2.ZERO
 	
-	var all_agents = get_tree().get_nodes_in_group("sim_agents")
-	
-	for other_agent in all_agents:
-		if other_agent == self or not (other_agent is IndividualAgent2D):
+	for other_agent in nearby_agents:
+		if not is_instance_valid(other_agent) or other_agent == self:
 			continue
 			
 		var to_other = other_agent.global_position - global_position
 		var distance = to_other.length()
 		var min_dist = radius + other_agent.radius
-
-		# ToDo volba skupin 1 + 2 nebo jina separace 1 vs 2 skupina
-		# ToDo promena pro drift doprava dle promene
 		
-		# 1. STEJNÁ SKUPINA: pouze jemná separace, když se dotýkají
+		#ponechano rozdeleni stejna / ostatni skupina
 		if other_agent.group_id == self.group_id:
-			if distance > 0.001 and distance < min_dist:
+			if distance > 0.01 and distance < min_dist:
 				var overlap = (min_dist - distance) / min_dist
 				var push_away = -to_other / distance
-				repulsion_force += push_away * overlap * (speed * 0.6)
+				repulsion_force += push_away * overlap * (speed * repulsion_same_group)
 			continue
-		
-		# 2. PROTIJDOUNCÍ AGENTI (Protisměr)
-		# Detekční zóna: sledujeme protijdoucí agenty v dosahu 2x součtu poloměrů
+
 		#promena pro vzdalenost nebo navazat na hustotu Bacik a nebo fixne dle Wang
-		if distance > 0.001 and distance < (min_dist * 2.0):
-			# Zkontrolujeme, zda jde skutečně proti nám (skalární součin směrů < 0) nebo je před námi
+		if distance > 0.01 and distance < (min_dist * 2.0):
+			
 			var is_ahead = to_other.dot(forward_direction) > -radius * 0.5
 			
 			if is_ahead:
-				# Excluded volume (hard-sphere repulze při fyzickém překryvu)
 				if distance < min_dist:
 					var overlap = (min_dist - distance) / min_dist
 					var push_away = -to_other / distance
-					repulsion_force += push_away * overlap * (speed * 1.8)
+					repulsion_force += push_away * overlap * (speed * repulsion_different_group)
 				
-				# Kinetický laterální posun G_x(x)
 				var lateral_offset = to_other.dot(lateral_unit)
 				var gx = G_x(lateral_offset, sigma)
 				
-				# Síla laterálního driftu musí být výrazná, aby pruhy spolehlivě vznikly
-				#ToDo export promena?
-				lateral_drift_force += lateral_unit * gx * (speed * 2.2)
+				lateral_drift_force += lateral_unit * gx * (speed * lateral_drift_strength)
+
+	if repulsion_force.length() > speed * 1.2:
+		repulsion_force = repulsion_force.normalized() * (speed * 1.2)
 
 	# Výsledná rychlost kombinuje dopředný tah, separaci a boční drift
-	var desired_velocity = preferred_velocity + repulsion_force + lateral_drift_force
+	var right_bias = Vector2.ZERO
+	if chiral_mode:
+		right_bias = lateral_unit * (speed * 0.2)
+
+	var desired_velocity = preferred_velocity + right_bias + repulsion_force + lateral_drift_force
 	
-	# Mírné zastropování, aby nevznikaly extrémní skoky
-	var max_allowed_speed = speed * 1.8
+	# Zastropovano na 2nasobku bezne rychlosti chuze
+	var max_allowed_speed = speed * 2
 	if desired_velocity.length() > max_allowed_speed:
 		desired_velocity = desired_velocity.normalized() * max_allowed_speed
 		
